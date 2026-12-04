@@ -131,6 +131,59 @@ function Chips({ titre, cles, defs, sel, setSel, counts }) {
   )
 }
 
+// Petit calendrier déroulant : on coche une ou plusieurs dates de RDV (le nombre de RDV de chaque jour est affiché sous la date)
+const JOURS = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
+function CalendrierRdv({ sel, setSel, counts }) {
+  const [open, setOpen] = useState(false)
+  const [mois, setMois] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
+  const y = mois.getFullYear(), m = mois.getMonth()
+  const cases = [...Array((mois.getDay() || 7) - 1).fill(null), ...Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => iso(new Date(y, m, i + 1)))]
+  const aujourdhui = iso(new Date())
+  const toggleD = (d) => setSel(sel.includes(d) ? sel.filter((x) => x !== d) : [...sel, d].sort())
+  const aller = (n) => setMois(new Date(y, m + n, 1))
+  const resume = sel.length === 0 ? 'Date RDV : toutes' : sel.length === 1 ? `RDV du ${fmtDate(sel[0])}` : `${sel.length} dates RDV`
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="dialog" aria-expanded={open}
+        className="inp flex w-full items-center justify-between gap-3 text-left sm:w-auto sm:min-w-[190px]">
+        <span>📅 {resume}</span><span className="text-[10px] opacity-60">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="card absolute left-0 top-full z-20 mt-1 w-[290px] max-w-[92vw] p-3 shadow-lg" style={{ background: 'var(--surface, #fff)' }}>
+            <div className="mb-2 flex items-center justify-between">
+              <button type="button" onClick={() => aller(-1)} className="ico" aria-label="Mois précédent">‹</button>
+              <span className="text-[13px] font-semibold capitalize">{mois.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}</span>
+              <button type="button" onClick={() => aller(1)} className="ico" aria-label="Mois suivant">›</button>
+            </div>
+            <div className="grid grid-cols-7 gap-1 text-center">
+              {JOURS.map((j, i) => <span key={i} className="text-[11px] font-medium" style={{ color: 'var(--muted)' }}>{j}</span>)}
+              {cases.map((d, i) => {
+                if (!d) return <span key={`v${i}`} />
+                const choisi = sel.includes(d), n = counts[d] ?? 0
+                return (
+                  <button key={d} type="button" onClick={() => toggleD(d)} aria-pressed={choisi} title={n ? `${n} RDV` : 'Aucun RDV'}
+                    className="flex h-10 flex-col items-center justify-center rounded-md text-[13px] leading-tight hover:bg-black/5"
+                    style={{ background: choisi ? 'var(--accent)' : undefined, color: choisi ? '#fff' : undefined, outline: d === aujourdhui && !choisi ? '1px solid var(--accent)' : undefined, fontWeight: n ? 600 : 400, opacity: n || choisi ? 1 : 0.55 }}>
+                    <span>{Number(d.slice(8))}</span>
+                    {n > 0 && <span className="text-[9px] font-semibold" style={{ opacity: 0.85 }}>{n}</span>}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-3 flex items-center justify-between text-[12px]">
+              <button type="button" onClick={() => { setSel([]); setOpen(false) }} className="underline" style={{ color: 'var(--muted)' }}>Effacer</button>
+              <button type="button" onClick={() => { const d = new Date(); setMois(new Date(d.getFullYear(), d.getMonth(), 1)) }} className="underline" style={{ color: 'var(--muted)' }}>Aujourd'hui</button>
+              <button type="button" onClick={() => setOpen(false)} className="btn-accent !px-3 !py-1 text-[12px]">OK</button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function DefiscListe() {
   const [rows, setRows] = useState([])
   const [now, setNow] = useState(() => new Date()) // rafraîchi chaque minute : la couleur change dès que l'heure du RDV est atteinte
@@ -142,7 +195,7 @@ export default function DefiscListe() {
   const [q, setQ] = useSyncedState('defisc.q', '') // filtres synchronisés entre appareils
   const [statuts, setStatuts] = useSyncedState('defisc.statuts', [])
   const [periode, setPeriode] = useSyncedState('defisc.periode', 'tous')
-  const [dateRdv, setDateRdv] = useSyncedState('defisc.dateRdv', '') // filtre sur une date de RDV précise (AAAA-MM-JJ)
+  const [datesRdv, setDatesRdv] = useSyncedState('defisc.datesRdv', []) // dates de RDV cochées dans le calendrier (AAAA-MM-JJ)
   const [err, setErr] = useState('')
   const [sel, setSel] = useState(new Set()) // fiches cochées
   const [ouverts, setOuverts] = useState(new Set()) // cartes mobiles dépliées
@@ -183,15 +236,12 @@ export default function DefiscListe() {
     }
     return c
   }, [rows])
-  // Dates de RDV disponibles + nombre de RDV par date : aujourd'hui et à venir d'abord (la plus proche en premier), puis les jours passés
-  const datesRdv = useMemo(() => {
-    const today = iso(new Date())
+  // Nombre de RDV par date (affiché dans le calendrier)
+  const parDate = useMemo(() => {
     const c = {}
     for (const r of rows) if (r.date_rdv) c[r.date_rdv] = (c[r.date_rdv] ?? 0) + 1
-    if (dateRdv && !c[dateRdv]) c[dateRdv] = 0 // date sélectionnée mais sans RDV : on la garde dans la liste
-    const ds = Object.keys(c)
-    return [...ds.filter((d) => d >= today).sort(), ...ds.filter((d) => d < today).sort().reverse()].map((d) => [d, c[d]])
-  }, [rows, dateRdv, now])
+    return c
+  }, [rows])
   const filtrees = useMemo(() => {
     const today = iso(new Date())
     const fin = new Date(); fin.setDate(fin.getDate() + (7 - (fin.getDay() || 7))) // dimanche
@@ -201,7 +251,7 @@ export default function DefiscListe() {
     return rows.filter((r) => {
       if (statuts.length && !statuts.some((k) => matchFiltre(r, k))) return false
       if (createur && r.created_by !== createur) return false
-      if (dateRdv && r.date_rdv !== dateRdv) return false
+      if (datesRdv.length && !datesRdv.includes(r.date_rdv)) return false
       if (periode === 'aujourdhui' && r.date_rdv !== today) return false
       if (periode === 'semaine' && !(r.date_rdv >= today && r.date_rdv <= iso(fin))) return false
       if (needle) {
@@ -210,7 +260,7 @@ export default function DefiscListe() {
       }
       return true
     }).sort((a, b) => { const [ga, va] = rang(a); const [gb, vb] = rang(b); return ga - gb || va - vb })
-  }, [rows, q, statuts, periode, dateRdv, createur, now])
+  }, [rows, q, statuts, periode, datesRdv, createur, now])
 
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const toutCoche = filtrees.length > 0 && filtrees.every((r) => sel.has(r.id))
@@ -254,10 +304,7 @@ export default function DefiscListe() {
         <select value={periode} onChange={(e) => setPeriode(e.target.value)} className="inp sm:max-w-[200px]">
           {PERIODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-        <select value={dateRdv} onChange={(e) => setDateRdv(e.target.value)} className="inp sm:max-w-[240px]" aria-label="Date RDV">
-          <option value="">Date RDV : toutes</option>
-          {datesRdv.map(([d, n]) => <option key={d} value={d}>{fmtDate(d)} ({n} RDV)</option>)}
-        </select>
+        <CalendrierRdv sel={datesRdv} setSel={setDatesRdv} counts={parDate} />
         {role === 'admin' && (
           <select value={createur} onChange={(e) => setCreateur(e.target.value)} className="inp sm:max-w-[220px]" aria-label="Créée par">
             <option value="">Créée par : tous</option>
@@ -272,10 +319,15 @@ export default function DefiscListe() {
         )}
       </div>
 
-      {dateRdv && (
-        <p className="mb-4 rounded-lg px-3 py-2 text-sm font-medium" style={{ background: 'var(--accent-soft)' }}>
-          📅 {filtrees.length} RDV prévu{filtrees.length > 1 ? 's' : ''} le {fmtDate(dateRdv)}
-        </p>
+      {datesRdv.length > 0 && (
+        <div className="mb-4 rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--accent-soft)' }}>
+          <p className="font-medium">📅 {filtrees.length} RDV prévu{filtrees.length > 1 ? 's' : ''}{datesRdv.length === 1 ? ` le ${fmtDate(datesRdv[0])}` : ` sur ${datesRdv.length} dates`}</p>
+          {datesRdv.length > 1 && (
+            <p className="mt-0.5 text-[12px]" style={{ color: 'var(--muted)' }}>
+              {datesRdv.map((d) => `${fmtDate(d)} : ${filtrees.filter((r) => r.date_rdv === d).length}`).join('  ·  ')}
+            </p>
+          )}
+        </div>
       )}
 
       {role === 'admin' && exportOpen && (
