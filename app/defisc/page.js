@@ -183,6 +183,15 @@ export default function DefiscListe() {
     }
     return c
   }, [rows])
+  // Dates de RDV disponibles + nombre de RDV par date : aujourd'hui et à venir d'abord (la plus proche en premier), puis les jours passés
+  const datesRdv = useMemo(() => {
+    const today = iso(new Date())
+    const c = {}
+    for (const r of rows) if (r.date_rdv) c[r.date_rdv] = (c[r.date_rdv] ?? 0) + 1
+    if (dateRdv && !c[dateRdv]) c[dateRdv] = 0 // date sélectionnée mais sans RDV : on la garde dans la liste
+    const ds = Object.keys(c)
+    return [...ds.filter((d) => d >= today).sort(), ...ds.filter((d) => d < today).sort().reverse()].map((d) => [d, c[d]])
+  }, [rows, dateRdv, now])
   const filtrees = useMemo(() => {
     const today = iso(new Date())
     const fin = new Date(); fin.setDate(fin.getDate() + (7 - (fin.getDay() || 7))) // dimanche
@@ -245,11 +254,10 @@ export default function DefiscListe() {
         <select value={periode} onChange={(e) => setPeriode(e.target.value)} className="inp sm:max-w-[200px]">
           {PERIODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-        <label className="flex items-center gap-1.5 max-sm:w-full">
-          <span className="text-[12px] font-medium" style={{ color: 'var(--muted)' }}>Date RDV</span>
-          <input type="date" value={dateRdv} onChange={(e) => setDateRdv(e.target.value)} className="inp sm:max-w-[170px]" aria-label="Filtrer par date de RDV" />
-          {dateRdv && <button type="button" onClick={() => setDateRdv('')} className="ico" title="Effacer la date" aria-label="Effacer la date">✕</button>}
-        </label>
+        <select value={dateRdv} onChange={(e) => setDateRdv(e.target.value)} className="inp sm:max-w-[240px]" aria-label="Date RDV">
+          <option value="">Date RDV : toutes</option>
+          {datesRdv.map(([d, n]) => <option key={d} value={d}>{fmtDate(d)} ({n} RDV)</option>)}
+        </select>
         {role === 'admin' && (
           <select value={createur} onChange={(e) => setCreateur(e.target.value)} className="inp sm:max-w-[220px]" aria-label="Créée par">
             <option value="">Créée par : tous</option>
