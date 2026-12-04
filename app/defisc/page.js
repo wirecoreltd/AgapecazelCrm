@@ -142,6 +142,7 @@ export default function DefiscListe() {
   const [q, setQ] = useSyncedState('defisc.q', '') // filtres synchronisés entre appareils
   const [statuts, setStatuts] = useSyncedState('defisc.statuts', [])
   const [periode, setPeriode] = useSyncedState('defisc.periode', 'tous')
+  const [dateRdv, setDateRdv] = useSyncedState('defisc.dateRdv', '') // filtre sur une date de RDV précise (AAAA-MM-JJ)
   const [err, setErr] = useState('')
   const [sel, setSel] = useState(new Set()) // fiches cochées
   const [ouverts, setOuverts] = useState(new Set()) // cartes mobiles dépliées
@@ -191,6 +192,7 @@ export default function DefiscListe() {
     return rows.filter((r) => {
       if (statuts.length && !statuts.some((k) => matchFiltre(r, k))) return false
       if (createur && r.created_by !== createur) return false
+      if (dateRdv && r.date_rdv !== dateRdv) return false
       if (periode === 'aujourdhui' && r.date_rdv !== today) return false
       if (periode === 'semaine' && !(r.date_rdv >= today && r.date_rdv <= iso(fin))) return false
       if (needle) {
@@ -199,7 +201,7 @@ export default function DefiscListe() {
       }
       return true
     }).sort((a, b) => { const [ga, va] = rang(a); const [gb, vb] = rang(b); return ga - gb || va - vb })
-  }, [rows, q, statuts, periode, createur, now])
+  }, [rows, q, statuts, periode, dateRdv, createur, now])
 
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const toutCoche = filtrees.length > 0 && filtrees.every((r) => sel.has(r.id))
@@ -243,6 +245,11 @@ export default function DefiscListe() {
         <select value={periode} onChange={(e) => setPeriode(e.target.value)} className="inp sm:max-w-[200px]">
           {PERIODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
+        <label className="flex items-center gap-1.5 max-sm:w-full">
+          <span className="text-[12px] font-medium" style={{ color: 'var(--muted)' }}>Date RDV</span>
+          <input type="date" value={dateRdv} onChange={(e) => setDateRdv(e.target.value)} className="inp sm:max-w-[170px]" aria-label="Filtrer par date de RDV" />
+          {dateRdv && <button type="button" onClick={() => setDateRdv('')} className="ico" title="Effacer la date" aria-label="Effacer la date">✕</button>}
+        </label>
         {role === 'admin' && (
           <select value={createur} onChange={(e) => setCreateur(e.target.value)} className="inp sm:max-w-[220px]" aria-label="Créée par">
             <option value="">Créée par : tous</option>
@@ -256,6 +263,12 @@ export default function DefiscListe() {
           </button>
         )}
       </div>
+
+      {dateRdv && (
+        <p className="mb-4 rounded-lg px-3 py-2 text-sm font-medium" style={{ background: 'var(--accent-soft)' }}>
+          📅 {filtrees.length} RDV prévu{filtrees.length > 1 ? 's' : ''} le {fmtDate(dateRdv)}
+        </p>
+      )}
 
       {role === 'admin' && exportOpen && (
         <div className="card mb-4 flex flex-wrap items-end gap-3 p-3 sm:p-4">
