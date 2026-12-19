@@ -49,5 +49,6 @@ export async function middleware(req) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|gif|ico)$).*)'],
+  // manifest.webmanifest, sw.js et offline.html doivent rester publics (sans connexion), sinon l'installation PWA échoue
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|.*\\.(?:png|jpg|jpeg|svg|webp|gif|ico)$).*)'],
 }
